@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Signal atlas</title>
+<style>
+@page { size: A4; margin: 18mm; }
+body { margin:0; font:15px/1.5 sans-serif; color:#183348; }
+@media print { body { font-size:11pt } }
+h1,h2,h3,p { margin:0 0 10px }
+h1 { font-size:52px; letter-spacing:-2px }
+h2 { margin-top:16px; color:#087668 }
+header { background:#102f47; color:white; padding:48px; break-after:page }
+header p { color:#8ae2c8 }
+.grid { display:grid; grid-template-columns:repeat(2,1fr); gap:12px }
+.card,.callout { border-left:4px solid #0c8979; background:#edf7f6; padding:14px; break-inside:avoid }
+.card { display:flex; flex-direction:column; gap:8px }
+.callout { box-decoration-break:clone }
+table { border-collapse:collapse; width:100% }
+th,td { text-align:left; padding:6px 12px; border-bottom:1px solid #c3d6dc }
+th { background:#164260; color:white }
+tr:nth-child(even) { background:#f1f6f8 }
+</style>
+<header><p>PRINT STUDY &nbsp; / &nbsp; 01</p><h1>Signal atlas</h1>
+<svg width="1400" height="1200" viewBox="0 0 700 600" aria-label="Wave study">
+<circle cx="350" cy="300" r="248" stroke="#47718a" fill="none" stroke-width="2"/>
+<path d="M0 300 Q175 20 350 300 T700 300" stroke="#79dfbf" stroke-width="18" fill="none"/>
+<path d="M0 300 Q175 580 350 300 T700 300" stroke="#f4ac66" stroke-width="18" fill="none"/>
+</svg><p>Controlled series &nbsp; / &nbsp; synthetic readings</p></header>
+<h2>01 &nbsp; Sampling windows</h2><div class="grid"></div>
+<h2>02 &nbsp; Extended observations</h2><article class="callout"></article>
+<h2>03 &nbsp; Reading register</h2>
+<table><thead><tr><th>Window ID</th><th>Amplitude</th><th>Phase band</th></tr></thead><tbody></tbody></table>
+<h3>04 &nbsp; Boundary notes</h3><ul><li>Last interval included</li><li>All values synthetic</li></ul>
+<pre><code>range = [0, 96)</code></pre>
+<script>
+for (let i=1;i<=18;i++) document.querySelector('.grid').insertAdjacentHTML('beforeend',
+  `<section class="card"><strong>Start ${i}.</strong>Two channels share a fixed sampling interval.<small>End ${i}.</small></section>`);
+for (let i=1;i<=39;i++) document.querySelector('article').insertAdjacentHTML('beforeend',
+  `<p>Interval ${i}. Compare both signals over a full cycle. Retain the initial phase and record the relative amplitude at the next crossing.</p>`);
+for (let i=0;i<96;i++) document.querySelector('tbody').insertAdjacentHTML('beforeend',
+  `<tr><td>Bin ${i}.</td><td>${i*7%101}</td><td>Band ${i%5}</td></tr>`);
+</script></html>

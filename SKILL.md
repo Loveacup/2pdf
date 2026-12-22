@@ -16,6 +16,7 @@ One skill, independent execution chains. Pick the chain from the user's goal; ne
 
 | User task | Execution chain |
 |---|---|
+| Controlled local HTML → PDF | `scripts/html2pdf_chrome.py` prints the HTML directly with Chromium |
 | Markdown/Obsidian → typeset PDF/PNG/HTML/WeChat | `scripts/md2pdf_chrome.py`, venv `~/.venvs/pdf-skill`, its own `--setup`/`--preflight`/`--verify` (below) |
 | Merge/split/rotate/watermark/encrypt, basic text & table extraction, simple OCR, create PDFs | Tools in `references/pdf-operations.md`; a tool the user names wins |
 | Read/fill fillable fields, or fill by coordinates | `references/forms.md` + its helper scripts (Marker's Form *extraction* is not form *filling*) |
@@ -32,6 +33,19 @@ Reference map:
 - **PDF operations** (merge, split, extract, create): see `references/pdf-operations.md`
 - **Document parsing**: use [2md skill](https://github.com/Loveacup/2md/blob/main/SKILL.md)
 - **Markdown to PDF internals** (pagination, font sizing, Mermaid, callouts): see `references/md2pdf-details.md`
+
+## Local HTML to PDF
+
+Use the initialized PDF environment with `python -m pip install pymupdf` for page inspection and raster previews. Only print controlled UTF-8 HTML. Page scripts execute in a fresh offline browser. Save dynamic content locally first. Requests for assets use the source directory, repeatable `--resource-root DIR` grants and explicit `--allow-origin https://assets.example` grants. The loader checks redirects. Live connections, workers and form submission are blocked.
+
+```sh
+python scripts/html2pdf_chrome.py report.html report.pdf --preview pages --verify-strict
+python scripts/html2pdf_chrome.py report.html --page-size Letter --margin '18mm 15mm' --header 'Report' --footer '{page} / {pages}' --verify
+```
+
+Output defaults to the input stem with `.pdf`. Base `@page` rules supply paper and margins, falling back to A4 and 18mm. Explicit `--page-size A4|Letter|A4-landscape|800x1100` (custom CSS pixels) and `--margin` (one to four CSS lengths, bare numbers in mm) override them. Header and footer accept plain text. Reserve space in the margins. `--outline` and `--tagged` default on, with `--no-outline` and `--no-tagged` to disable. `--no-inject-pagination` preserves author pagination while retaining resource checks and explicit paper options.
+
+Chromium fragments the original grid and flex layout. Short cards and rows stay together up to 30% of printable height. Inspect `PAGINATION_REPORT:` and page PNGs for variant page rules, clipping, positioned elements and sparse pages. `--verify` checks PDF integrity. `--verify-strict` also rejects horizontal overflow and blank pages before replacing the target. Sparse and graphic-only pages require visual review.
 
 ## Quick Start
 
