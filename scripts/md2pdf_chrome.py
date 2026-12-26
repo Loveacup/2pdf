@@ -10,6 +10,7 @@ import tempfile
 import base64
 import json
 import importlib.util
+import inspect
 import subprocess
 import unicodedata
 from pathlib import Path
@@ -2200,6 +2201,38 @@ def output_path_for(md_path, fmt, out_path=None):
     return md_path.with_name(md_path.stem + ext)
 
 
+def _build_css_inliner(css_inline_mod, *, keep_at_rules):
+    """Construct a fail-closed CSSInliner across css-inline 0.x and 1.x APIs."""
+    inliner_cls = getattr(css_inline_mod, "CSSInliner", None)
+    if inliner_cls is None:
+        raise ResourceError(
+            "css_inline.CSSInliner is unavailable; refusing to inline CSS without disabling external stylesheets"
+        )
+    try:
+        params = inspect.signature(inliner_cls).parameters
+    except (TypeError, ValueError) as exc:
+        raise ResourceError(
+            "Cannot inspect css_inline.CSSInliner signature; refusing to inline CSS without disabling external stylesheets"
+        ) from exc
+    named_params = {
+        name for name, param in params.items()
+        if param.kind in (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
+    }
+    if {"link_tags", "keep_uninlined_css"} <= named_params:
+        return inliner_cls(
+            link_tags="remove",
+            keep_uninlined_css="at_rules" if keep_at_rules else "none",
+        )
+    if {"load_remote_stylesheets", "keep_at_rules"} <= named_params:
+        return inliner_cls(
+            load_remote_stylesheets=False,
+            keep_at_rules=keep_at_rules,
+        )
+    raise ResourceError(
+        "Unsupported css_inline.CSSInliner signature; cannot guarantee external stylesheets are disabled"
+    )
+
+
 def inline_css(html):
     """将 <style> 中的 CSS 内联到元素 style 属性，便于微信粘贴。"""
     import css_inline  # 延迟导入，缺失时不影响模块导入
@@ -2215,9 +2248,7 @@ def inline_css(html):
     # At-rules cannot be inlined: math webfonts must remain in a style tag.
     # Keep the existing non-math export structure (including removal of at-rules).
     has_math_fonts = bool(re.search(r'''\bclass=["'][^"']*\bjz-math\b''', html))
-    return css_inline.CSSInliner(
-        load_remote_stylesheets=False, keep_at_rules=has_math_fonts,
-    ).inline(html)
+    return _build_css_inliner(css_inline, keep_at_rules=has_math_fonts).inline(html)
 
 
 def _render_playwright_output(html_path, out_path, fmt, page_size="A4", browser="playwright",

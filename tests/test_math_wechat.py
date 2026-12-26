@@ -1,6 +1,9 @@
 """WeChat exports retain offline math fonts and validate the delivered DOM."""
+import inspect
 import json
 import re
+import sys
+import types
 
 import css_inline
 import pytest
@@ -32,8 +35,171 @@ def test_no_math_inlining_keeps_existing_structure():
     html = ('<html><head><style>@font-face{font-family:Plain;src:url(data:font/woff2;base64,AA==)}'
             'p{color:red}@media print{p{color:black}}</style>'
             '</head><body><p>ordinary</p></body></html>')
-    assert md2pdf_chrome.inline_css(html) == css_inline.CSSInliner(
-        load_remote_stylesheets=False).inline(html)
+    result = md2pdf_chrome.inline_css(html)
+    assert '@font-face' not in result
+    assert '@media' not in result
+    assert 'style="color: red;"' in result
+    params = inspect.signature(css_inline.CSSInliner).parameters
+    if {'link_tags', 'keep_uninlined_css'} <= params.keys():
+        expected = css_inline.CSSInliner(
+            link_tags='remove', keep_uninlined_css='none',
+        ).inline(html)
+    else:
+        expected = css_inline.CSSInliner(
+            load_remote_stylesheets=False, keep_at_rules=False,
+        ).inline(html)
+    assert result == expected
+
+
+def test_inline_css_real_math_keeps_at_rules_and_blocks_external_links():
+    math_html = (
+        '<html><head><style>@font-face{font-family:KaTeX_Main;src:url(data:font/woff2;base64,AA==)}'
+        'p{color:red}</style></head><body><p class="jz-math">x</p></body></html>'
+    )
+    result = md2pdf_chrome.inline_css(math_html)
+    assert '@font-face' in result
+    assert 'style="color: red;"' in result
+
+    quoted_link_html = (
+        '<html><head><link rel="stylesheet" href="https://example.invalid/a.css">'
+        '</head><body><p>blocked</p></body></html>'
+    )
+    with pytest.raises(md2pdf_chrome.ResourceError):
+        md2pdf_chrome.inline_css(quoted_link_html)
+
+    unquoted_link_html = (
+        '<html><head><link rel=stylesheet href=https://example.invalid/a.css>'
+        '<style>p{color:red}</style></head><body><p>stripped</p></body></html>'
+    )
+    stripped = md2pdf_chrome.inline_css(unquoted_link_html)
+    assert 'example.invalid' not in stripped
+    assert '<link' not in stripped
+    assert 'style="color: red;"' in stripped
+
+
+def test_inline_css_new_signature_disables_links_and_maps_at_rules(monkeypatch):
+    calls = []
+
+    class FakeNewInliner:
+        def __init__(self, *, link_tags=None, keep_uninlined_css=None, **kwargs):
+            calls.append((link_tags, keep_uninlined_css, kwargs))
+
+        def inline(self, html):
+            return f'new:{html}'
+
+    monkeypatch.setitem(sys.modules, 'css_inline', types.SimpleNamespace(CSSInliner=FakeNewInliner))
+    plain_html = '<html><body><p>plain</p></body></html>'
+    math_html = '<html><body><p class="jz-math">x</p></body></html>'
+    assert md2pdf_chrome.inline_css(plain_html) == f'new:{plain_html}'
+    assert md2pdf_chrome.inline_css(math_html) == f'new:{math_html}'
+    assert calls == [('remove', 'none', {}), ('remove', 'at_rules', {})]
+
+
+def test_inline_css_legacy_signature_disables_remote_stylesheets(monkeypatch):
+    calls = []
+
+    class FakeLegacyInliner:
+        def __init__(self, inline_style_tags=True, keep_at_rules=False, load_remote_stylesheets=True):
+            calls.append((load_remote_stylesheets, keep_at_rules))
+
+        def inline(self, html):
+            return f'legacy:{html}'
+
+    monkeypatch.setitem(sys.modules, 'css_inline', types.SimpleNamespace(CSSInliner=FakeLegacyInliner))
+    plain_html = '<html><body><p>plain</p></body></html>'
+    math_html = '<html><body><p class="jz-math">x</p></body></html>'
+    assert md2pdf_chrome.inline_css(plain_html) == f'legacy:{plain_html}'
+    assert md2pdf_chrome.inline_css(math_html) == f'legacy:{math_html}'
+    assert calls == [(False, False), (False, True)]
+
+
+def test_inline_css_transitional_signature_prefers_new_api(monkeypatch):
+    calls = []
+
+    class FakeTransitionalInliner:
+        def __init__(
+            self,
+            *,
+            link_tags=None,
+            keep_uninlined_css=None,
+            load_remote_stylesheets=True,
+            keep_at_rules=False,
+        ):
+            calls.append((link_tags, keep_uninlined_css, load_remote_stylesheets, keep_at_rules))
+
+        def inline(self, html):
+            return f'transitional:{html}'
+
+    monkeypatch.setitem(
+        sys.modules, 'css_inline', types.SimpleNamespace(CSSInliner=FakeTransitionalInliner)
+    )
+    plain_html = '<html><body><p>plain</p></body></html>'
+    math_html = '<html><body><p class="jz-math">x</p></body></html>'
+    assert md2pdf_chrome.inline_css(plain_html) == f'transitional:{plain_html}'
+    assert md2pdf_chrome.inline_css(math_html) == f'transitional:{math_html}'
+    assert calls == [
+        ('remove', 'none', True, False),
+        ('remove', 'at_rules', True, False),
+    ]
+
+
+class _UnrelatedInliner:
+    def __init__(self, *, minify_css=False):
+        pass
+
+
+class _KwargsOnlyInliner:
+    def __init__(self, **kwargs):
+        pass
+
+
+class _PartialNewInliner:
+    def __init__(self, *, link_tags=None):
+        pass
+
+
+class _PartialLegacyInliner:
+    def __init__(self, *, load_remote_stylesheets=True):
+        pass
+
+
+@pytest.mark.parametrize(
+    'inliner_cls',
+    [
+        _UnrelatedInliner,
+        _KwargsOnlyInliner,
+        _PartialNewInliner,
+        _PartialLegacyInliner,
+        123,
+        None,
+    ],
+    ids=[
+        'unrelated-kwargs',
+        'kwargs-only',
+        'partial-new',
+        'partial-legacy',
+        'non-callable',
+        'missing',
+    ],
+)
+def test_inline_css_unsupported_signature_fails_closed(monkeypatch, inliner_cls):
+    called = []
+    if isinstance(inliner_cls, type):
+        def _inline(self, html):
+            called.append(html)
+            return html
+
+        monkeypatch.setattr(inliner_cls, 'inline', _inline, raising=False)
+        fake_mod = types.SimpleNamespace(CSSInliner=inliner_cls)
+    elif inliner_cls is None:
+        fake_mod = types.SimpleNamespace()
+    else:
+        fake_mod = types.SimpleNamespace(CSSInliner=inliner_cls)
+
+    monkeypatch.setitem(sys.modules, 'css_inline', fake_mod)
+    with pytest.raises(md2pdf_chrome.ResourceError):
+        md2pdf_chrome.inline_css('<html><body><p>blocked</p></body></html>')
+    assert not called
 
 
 @pytest.mark.integration
